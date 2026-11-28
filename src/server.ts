@@ -4,8 +4,12 @@ import routes from './routes/routes'
 import Socket from './socket/socket'
 import Whatsapp from './whatsapp/whatsapp'
 
+
+
 //================ EXPRESS SETUP ================= //
 const port = parseInt(process.env.PORT || '3002', 10)
+
+
 
 // ================= EXPRESS SETUP ================= //
 const app = express()
