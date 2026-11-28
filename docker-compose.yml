@@ -1,23 +1,46 @@
-
 services:
 
-  socket:
-    build: "./"
-    container_name: memory
-    restart: always
+  whatsapp_db:
+    image: postgres:16-alpine
+    hostname: whatsapp_db
+    container_name: whatsapp-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: whatsapp_api
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: prisma
+    networks:
+      - whatsapp-network
     volumes:
-      - .:/src
-    ports:
-     - "3002:3002"
+      - whatsapp_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d whatsapp_api"]
+      interval: 5s
+      timeout: 2s
+      retries: 20
 
-  # nginx:
-  #   image: nginx:latest
-  #   container_name: pulsar-nginx
-  #   restart: always
-  #   ports:
-  #     - "80:80"
-  #     - "443:443"
-  #   volumes:
-  #     - ./nginx/conf.d:/etc/nginx/conf.d
-  #   depends_on:
-  #     - socket
+  whatsapp_api:
+    build: "."
+    container_name: whatsapp-api
+    restart: unless-stopped
+    ports:
+      - "3002:3002"
+    depends_on:
+      whatsapp_db:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: "postgresql://postgres:prisma@whatsapp_db:5432/whatsapp_api?schema=public"
+    networks:
+      - whatsapp-network
+    volumes:
+      - whatsapp_sessions:/app/.wwebjs_auth
+
+networks:
+  whatsapp-network:
+    name: whatsapp-network
+
+volumes:
+  whatsapp_pgdata:
+  whatsapp_sessions:

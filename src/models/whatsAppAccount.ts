@@ -1,28 +1,68 @@
-import prisma from "../database/prisma";
-import { WhatsAppAccountType } from "../types/whatsAppAccountType";
+import prisma from '../database/prisma'
+import { WhatsAppAccountType } from '../types/whatsAppAccountType'
 
-function model() {
+function factory() {
 
-    const query = prisma.whatsAppAccounts;
+    const query = prisma.whatsAppAccounts
+
+    function buildWhere(input?: string, startDate?: string, endDate?: string) {
+
+        const where: any = {}
+
+        const term = input ? String(input).trim() : ''
+
+        if (term) {
+
+            where.OR = [
+
+                { name: { contains: term, mode: 'insensitive' } },
+                { number: { contains: term, mode: 'insensitive' } },
+                { clientId: term },
+                { webhookUrl: { contains: term, mode: 'insensitive' } },
+
+            ]
+
+        }
+
+        if (startDate || endDate) {
+
+            where.createdAt = {
+
+                gte: startDate ? new Date(startDate) : undefined,
+                lte: endDate ? new Date(endDate) : undefined,
+
+            }
+
+        }
+
+        return where
+
+    }
 
     return {
 
-        query: query,
+        query,
 
-        find: async(input: string | number) => {
+        find: async (input: string | number) => {
 
-            if(!input) return null
+            if (!input) return null
+
+            const value = String(input).trim()
+
+            if (!value) return null
 
             const data = await query.findFirst({
 
                 where: {
+
                     OR: [
-                        { id: String(input) }, 
-                        { clientId: String(input) }, 
-                        { number:String(input) }, 
-                        { name:{ contains: String(input) } }, 
-                        { webhookUrl:{ contains: String(input) } },
+
+                        { id: value },
+                        { clientId: value },
+                        { number: value },
+
                     ],
+
                 },
 
             })
@@ -31,97 +71,90 @@ function model() {
 
         },
 
-        get: async(input?: string) => {
+        get: async (input?: string) => {
+
+            const where = buildWhere(input)
 
             const data = await query.findMany({
 
-                where: {
-                    OR: [
-                        { name:{ contains: String(input) } }, 
-                        { number:{ contains: String(input) } }, 
-                        { clientId: String(input) }, 
-                        { webhookUrl:{ contains: String(input) } },
-                    ],
-                },
-                orderBy: { id: 'desc'}
+                where,
+                orderBy: { id: 'desc' },
 
-            }) || []
+            })
 
-            return data
+            return data || []
 
         },
 
-        upsert: async(item: WhatsAppAccountType) => {
+        upsert: async (item: WhatsAppAccountType) => {
 
             const data = await query.upsert({
-                where: {
-                    id: item.id || ''
+
+                where: { id: item.id || '' },
+                update: {
+
+                    name: item.name,
+                    number: item.number,
+                    clientId: item.clientId,
+                    status: item.status,
+                    webhookUrl: item.webhookUrl,
+                    keepAlive: item.keepAlive,
+
                 },
-                update: item,
-                create: item,
+                create: {
+
+                    name: item.name,
+                    number: item.number,
+                    clientId: item.clientId,
+                    status: item.status || 'pendingQr',
+                    webhookUrl: item.webhookUrl,
+                    keepAlive: item.keepAlive ?? false,
+
+                },
+
             })
 
             return data
-            
-        },
-
-        delete: async(id: string) => {
-
-            const data = await query.delete({
-
-                where: {
-                    id: id
-                },
-
-            })
-
-            return data
 
         },
 
-        paginated: async(index: number, limit: number, input: any = null, startDate: any = '', endDate: any = '') => {
+        delete: async (id: string) => {
 
-            const data = await query.findMany({
+            if (!id) return null
 
-                where: {
-                    OR: [
-                        { name:{ contains: String(input) } }, 
-                        { number:{ contains: String(input) } }, 
-                        { clientId: String(input) }, 
-                        { webhookUrl:{ contains: String(input) } },
-                    ],
-                    createdAt: {
-                        gte: startDate !== '' ? new Date(startDate)  : undefined,
-                        lte: endDate !== '' ? new Date(endDate) : undefined,
-                    },
-                },
-                skip: index,
-                take: limit,
-                orderBy: { id: 'desc'}
+            const existing = await query.findFirst({ where: { id } })
 
-            }) || []
+            if (!existing) return null
 
-            const total = await query.count({
-                where: {
-                    OR: [
-                        { name:{ contains: String(input) } }, 
-                        { number:{ contains: String(input) } }, 
-                        { clientId: String(input) }, 
-                        { webhookUrl:{ contains: String(input) } },
-                    ],
-                    createdAt: {
-                        gte: startDate !== '' ? new Date(startDate)  : undefined,
-                        lte: endDate !== '' ? new Date(endDate) : undefined,
-                    },
-                },
-            }) || 0
+            return await query.delete({ where: { id } })
 
-            return { data, total }
+        },
 
-        }
+        paginated: async (index: number, limit: number, input: any = '', startDate: any = '', endDate: any = '') => {
+
+            const where = buildWhere(input, startDate, endDate)
+
+            const [ data, total ] = await Promise.all([
+
+                query.findMany({
+
+                    where,
+                    skip: index,
+                    take: limit,
+                    orderBy: { id: 'desc' },
+
+                }),
+
+                query.count({ where }),
+
+            ])
+
+            return { data: data || [], total: total || 0 }
+
+        },
 
     }
 
 }
 
-export const WhatsAppAccountModel = model();
+export const WhatsAppAccountModel = factory()

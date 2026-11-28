@@ -10,3 +10,7 @@ npm-debug.log
 README.md
 .git
 .vscode
+.env
+.wwebjs_auth
+.wwebjs_cache
+prisma/dev.db

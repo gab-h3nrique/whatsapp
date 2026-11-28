@@ -3,32 +3,15 @@
 
 generator client {
   provider = "prisma-client-js"
-  output   = "../src/generated/prisma"
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = "file:./dev.db"
-}
-
-model Users {
-  id                String @id @default(cuid())
-
-  name              String
-  email             String @unique
-  password          String
-  role              Int // 100 = adm // 200 = supervisor // 300 teammate
-
-  whatsapps         WhatsAppUser[]
-  
-  createdAt         DateTime? @default(now())
-  updatedAt         DateTime? @updatedAt
-
-  @@map("users")
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 model Settings {
-  id        Int @id @default(autoincrement())
+  id        Int     @id @default(autoincrement())
 
   name      String //  maxInstallments
   value     String? //  12x
@@ -38,15 +21,15 @@ model Settings {
 }
 
 model Fails {
-  id        Int @id @default(autoincrement())
+  id        Int       @id @default(autoincrement())
 
-  type      String @default("runtime") // api, docker, git, runtime
+  type      String    @default("runtime") // api, docker, git, runtime
 
-  name      String @default("UnknownError") // the error name
+  name      String    @default("UnknownError") // the error name
   message   String? // the error message
   data      Json? // the data object
   error     Json? // the error object
-  status    String? @default("new") // new, resolved, solved
+  status    String?   @default("new") // new, resolved, solved
 
   createdAt DateTime? @default(now())
   updatedAt DateTime? @updatedAt
@@ -55,35 +38,63 @@ model Fails {
 }
 
 model WhatsAppAccounts {
-  id              String   @id @default(cuid())
+  id          String          @id @default(cuid())
 
-  name            String
-  number          String   @unique
-  clientId        String   @unique // usado pelo LocalAuth para separar as sessões
-  status          String   @default("pendingQr") // created, pending_qr, conected, disconnected
-  webhookUrl      String?
+  name        String
+  number      String          @unique
+  clientId    String          @unique
+  status      String          @default("pendingQr")
+  webhookUrl  String?
+  keepAlive   Boolean         @default(false)
 
-  users           WhatsAppUser[]
+  chats       WhatsAppChats[]
 
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
 
   @@map("whatsAppAccounts")
 }
 
-model WhatsAppUser {
+model WhatsAppChats {
+  id            String             @id @default(uuid())
 
-  id                Int @id @default(autoincrement())
-  role              Int @default(300) // 100 = adm // 200 = supervisor // 300 teammate
-  
-  user              Users @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId            String
-  whatsappAccount   WhatsAppAccounts @relation(fields: [whatsappAccountId], references: [id], onDelete: Cascade)
-  whatsappAccountId String
+  userId        String
+  number        String?
+  name          String?
+  unread        Boolean            @default(false)
+  keepMessages  Boolean            @default(false)
+  retentionDays Int                @default(7)
+  lastMessageAt DateTime?
 
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  accountId     String
+  account       WhatsAppAccounts   @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, whatsappAccountId]) // forbid duplicate entries
-  @@map("whatsAppUser")
+  messages      WhatsAppMessages[]
+
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  @@unique([accountId, userId])
+  @@index([accountId, lastMessageAt])
+  @@map("whatsAppChats")
+}
+
+model WhatsAppMessages {
+  id        String        @id @default(uuid())
+
+  chatId    String
+  chat      WhatsAppChats @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  fromMe    Boolean       @default(false)
+  type      String        @default("chat")
+  body      String?       @db.Text
+  ack       Int           @default(0)
+  media     Bytes?
+  mediaType String?
+  timestamp DateTime
+
+  createdAt DateTime      @default(now())
+
+  @@index([chatId, timestamp])
+  @@map("whatsAppMessages")
 }

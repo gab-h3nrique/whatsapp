@@ -1,289 +1,271 @@
-import { UserModel } from "../../models/userModel";
-import { WhatsAppAccountModel } from "../../models/whatsAppAccount";
-import { WhatsAppUserModel } from "../../models/whatsAppUser";
-import { WhatsAppAccountType, WhatsAppUserType } from "../../types/whatsAppAccountType";
-import Whatsapp from "../../whatsapp/whatsapp";
-import { Auth } from "../routes";
-import QRCode from "qrcode"
+import crypto from 'crypto'
+import QRCode from 'qrcode'
+import { WhatsAppAccountModel } from '../../models/whatsAppAccount'
+import { WhatsAppAccountType } from '../../types/whatsAppAccountType'
+import Whatsapp from '../../whatsapp/whatsapp'
 
-// 200 OK
-// 201 Created
-// 202 Accepted
-// 203 Non-Authoritative Information
-// 204 No Content
-// 205 Reset Content
-// 206 Partial Content
+function sanitizeAccount(account: any) {
 
-// 400 Bad Request
-// 401 Unauthorized
-// 402 Payment Required
-// 403 Forbidden
-// 404 Not Found
-// 405 Method Not Allowed
-// 406 Not Acceptable
-// 407 Proxy Authentication Required
-// 408 Request Timeout
-// 429 Too Many Requests
-// 500 Internal Server Error
-// 501 Not Implemented
-// 502 Bad Gateway
-// 503 Service Unavailable
+    if (!account) return null
+
+    const { clientId, ...rest } = account
+
+    return rest
+
+}
 
 function factory() {
 
     return {
-        
-        get: async(req: any, res: any) => {
 
-            const { query } = req;
+        get: async (req: any, res: any) => {
 
-            const id = query.id ? String(query.id) : null;
-            const page = query.page ? Number(query.page) : null;
-            const limit = query.limit ? Number(query.limit) : null;
-            const input = query.input ? String(query.input) : '';
-            const startDate = query.startDate ? String(query.startDate) : '';
-            const endDate = query.endDate ? String(query.endDate) : '';
+            const { query } = req
 
-            if(id) return res.status(200).json({ success: true, data: await WhatsAppAccountModel.find(Number(id)), message: '' });
+            const id = query.id ? String(query.id) : null
+            const rawPage = query.page !== undefined && query.page !== '' ? Number(query.page) : NaN
+            const rawLimit = query.limit !== undefined && query.limit !== '' ? Number(query.limit) : NaN
+            const input = query.input ? String(query.input) : ''
+            const startDate = query.startDate ? String(query.startDate) : ''
+            const endDate = query.endDate ? String(query.endDate) : ''
 
-            if(!page || !limit) return res.status(200).json({ success: true, data: await WhatsAppAccountModel.get(input), message: '' });
+            if (id) return res.status(200).json({ success: true, data: sanitizeAccount(await WhatsAppAccountModel.find(id)), message: '' })
 
-            const index = (Number(page) - 1) * Number(limit)
-        
-            const { data, total } = await WhatsAppAccountModel.paginated(index, Number(limit), (input || ''), startDate, endDate)
-        
-            return res.status(200).json({ success: true, data: null, message: 'hehe' });
-        
+            if (!Number.isFinite(rawPage) || !Number.isFinite(rawLimit)) return res.status(200).json({ success: true, data: (await WhatsAppAccountModel.get(input)).map(sanitizeAccount), message: '' })
+
+            const page = Math.max(1, Math.floor(rawPage))
+            const limit = Math.min(100, Math.max(1, Math.floor(rawLimit)))
+
+            const index = (page - 1) * limit
+
+            const { data, total } = await WhatsAppAccountModel.paginated(index, limit, input, startDate, endDate)
+
+            return res.status(200).json({ success: true, data: data.map(sanitizeAccount), total, message: '' })
+
         },
 
-        post: async(req: any, res: any) => {
+        post: async (req: any, res: any) => {
 
             const { body } = req
 
             const id = body.id ? String(body.id) : ''
             const name = body.name ? String(body.name) : ''
             const number = body.number ? String(body.number) : ''
-            const webhookUrl = body.webhookUrl ? String(body.webhookUrl) : ''
+            const webhookUrl = body.webhookUrl !== undefined ? (body.webhookUrl ? String(body.webhookUrl) : null) : undefined
+            const keepAlive = body.keepAlive !== undefined ? Boolean(body.keepAlive) : undefined
 
-            if(!name) return res.status(400).json({ success: false, data: null, message: 'name proprety is required.' })
+            if (!name) return res.status(400).json({ success: false, data: null, message: 'name property is required.' })
 
-            if(!number) return res.status(400).json({ success: false, data: null, message: 'number proprety is required.' })
+            if (!number) return res.status(400).json({ success: false, data: null, message: 'number property is required.' })
 
-            const auth = await Auth(req)
+            if (id) {
 
-            if(!auth.user) return res.status(401).json({ success: false, data: null, message: 'Unauthorized.' })
+                const foundId = await WhatsAppAccountModel.find(id)
 
-            const user = await UserModel.find(auth.user.id)
+                if (!foundId) return res.status(404).json({ success: false, data: null, message: 'WhatsApp account not found.' })
 
-            if(!user) return res.status(404).json({ success: false, data: null, message: 'User not found.' })
+                if (number !== foundId.number) {
 
-            const foundId = await WhatsAppAccountModel.find(id)
+                    const existingNumber = await WhatsAppAccountModel.find(number)
 
-            if(foundId) {
+                    if (existingNumber && existingNumber.id !== foundId.id) return res.status(400).json({ success: false, data: null, message: 'number already exists.' })
 
-                const foundWhatsAppUser = await WhatsAppUserModel.query.findFirst({
+                }
 
-                    where: {
-                        userId: String(user.id),
-                        whatsappAccountId: String(foundId.id),
-                    }
+                const updatedAccount: WhatsAppAccountType = {
 
-                })
+                    id: foundId.id,
+                    name,
+                    number,
+                    clientId: foundId.clientId,
+                    status: foundId.status,
+                    webhookUrl: webhookUrl !== undefined ? webhookUrl : foundId.webhookUrl,
+                    keepAlive: keepAlive !== undefined ? keepAlive : foundId.keepAlive,
 
-                if(!foundWhatsAppUser) return res.status(404).json({ success: false, data: null, message: 'User dont have access for this whatsapp account.' })
+                }
 
-                if(foundWhatsAppUser.role > 200) return res.status(403).json({ success: false, data: null, message: 'User dont have permission to update whatsapp account.' })
+                const saved = await WhatsAppAccountModel.upsert(updatedAccount)
 
-                const newAccount: WhatsAppAccountType = { id, name, number, clientId: foundId.clientId, status: foundId.status, webhookUrl }
-    
-                const { clientId:ci, ...rest} = await WhatsAppAccountModel.upsert(newAccount)
+                await Whatsapp.updateAccount(saved as any)
 
-                // await Whatsapp.setAccount(id, newAccount)
-                Whatsapp.updateAccount(newAccount)
-    
-                return res.status(200).json({ success: true, data: rest, message: '' })
+                return res.status(200).json({ success: true, data: sanitizeAccount(saved), message: '' })
 
             }
-
-            // new whatsapp accounnt
 
             const foundNumber = await WhatsAppAccountModel.find(number)
 
-            if(foundNumber) return res.status(400).json({ success: false, data: null, message: 'number already exists.' })
+            if (foundNumber) return res.status(400).json({ success: false, data: null, message: 'number already exists.' })
 
-            const newAccount: WhatsAppAccountType = { name, number, clientId: crypto.randomUUID(), status: 'pendingQr', webhookUrl }
+            const newAccount: WhatsAppAccountType = {
 
-            const { clientId:newCi, ...newWhatsAppAccount} = await WhatsAppAccountModel.upsert(newAccount)
-
-            if(!newWhatsAppAccount.id) return res.status(500).json({ success: false, data: null, message: 'Error creating WhatsApp account.' })
-
-            const whatsappAccount: WhatsAppUserType = { role: 100, userId: user.id, whatsappAccountId: newWhatsAppAccount.id }
-
-            const account = await WhatsAppUserModel.upsert(whatsappAccount)
-
-            if(account) {
-
-                // await Whatsapp.create({ ...newWhatsAppAccount, clientId: newCi } as any)
-                await Whatsapp.init(newWhatsAppAccount.id)
-
-                return res.status(200).json({ success: true, data: newWhatsAppAccount, message: '' })
+                name,
+                number,
+                clientId: crypto.randomUUID(),
+                status: 'pendingQr',
+                webhookUrl: webhookUrl ?? null,
+                keepAlive: keepAlive ?? false,
 
             }
 
-            await WhatsAppAccountModel.delete(newWhatsAppAccount.id)
+            const created = await WhatsAppAccountModel.upsert(newAccount)
 
-            await Whatsapp.delete(newWhatsAppAccount.id)
+            if (!created?.id) return res.status(500).json({ success: false, data: null, message: 'Error creating WhatsApp account.' })
 
-            return res.status(500).json({ success: false, data: null, message: 'Error creating WhatsApp account user.' })
+            return res.status(200).json({ success: true, data: sanitizeAccount(created), message: '' })
 
         },
 
-        delete: async(req: any, res: any) => {
+        delete: async (req: any, res: any) => {
 
-            const { body } = req
+            const rawId = req.query?.id || req.body?.id
 
-            const id = body.id ? String(body.id) : undefined
-    
-            if(!id) return res.status(400).json({ success: false, data: null, message: 'id is required' })
+            const id = rawId ? String(rawId) : ''
 
-            const auth = await Auth(req)
+            if (!id) return res.status(400).json({ success: false, data: null, message: 'id is required.' })
 
-            if(!auth.user) return res.status(401).json({ success: false, data: null, message: 'Unauthorized.' })
+            const foundId = await WhatsAppAccountModel.find(id)
 
-            const user = await UserModel.find(auth.user.id)
+            if (!foundId) return res.status(404).json({ success: false, data: null, message: 'WhatsApp account not found.' })
 
-            if(!user) return res.status(404).json({ success: false, data: null, message: 'User not found.' })
+            await Whatsapp.delete(foundId.id)
 
-            const foundId = await WhatsAppAccountModel.find(String(id))
-
-            if(!foundId) return res.status(404).json({ success: false, data: null, message: 'WhatsApp account not found.' })
-
-            const foundWhatsAppUser = await WhatsAppUserModel.query.findFirst({
-
-                where: {
-                    userId: String(user.id),
-                    whatsappAccountId: String(foundId.id),
-                }
-
-            })
-
-            if(foundWhatsAppUser.role > 100) return res.status(403).json({ success: false, data: null, message: 'User dont have permission to update whatsapp account.' })
-
-            await WhatsAppAccountModel.delete(id)
-
-            await Whatsapp.delete(id)
+            await WhatsAppAccountModel.delete(foundId.id)
 
             return res.status(200).json({ success: true, data: null, message: 'Data deleted successfully.' })
-        
+
         },
 
-        sendMessage: async(req: any, res: any) => {
+        sendMessage: async (req: any, res: any) => {
 
             const { body } = req
 
             const from = body.from ? String(body.from) : ''
             const to = body.to ? String(body.to) : ''
-            const message = body.message ? String(body.message) : ''
-    
-            if(!from) return res.status(400).json({ success: false, data: null, message: 'from to proprety is required' })
+            const message = body.message ? String(body.message) : undefined
+            const base64 = body.base64 ? String(body.base64) : undefined
 
-            if(!to) return res.status(400).json({ success: false, data: null, message: 'to proprety is required.' })
+            if (!from) return res.status(400).json({ success: false, data: null, message: 'from property is required.' })
 
-            if(!message) return res.status(400).json({ success: false, data: null, message: 'message proprety is required.' })
+            if (!to) return res.status(400).json({ success: false, data: null, message: 'to property is required.' })
 
-            const auth = await Auth(req)
+            if (!message && !base64) return res.status(400).json({ success: false, data: null, message: 'message or base64 property is required.' })
 
-            if(!auth.user) return res.status(401).json({ success: false, data: null, message: 'Unauthorized.' })
+            const found = await WhatsAppAccountModel.find(from)
 
-            const user = await UserModel.find(auth.user.id)
+            if (!found) return res.status(404).json({ success: false, data: null, message: 'WhatsApp account not found.' })
 
-            if(!user) return res.status(404).json({ success: false, data: null, message: 'User not found.' })
+            const result = await Whatsapp.send(found.id, to, message, base64)
 
-            const foundId = await WhatsAppAccountModel.find(from)
+            return res.status(result.status).json({ success: result.success, data: result.data, message: result.message })
 
-            if(!foundId) return res.status(404).json({ success: false, data: null, message: 'WhatsApp account not found.' })
-
-            const foundWhatsAppUser = await WhatsAppUserModel.query.findFirst({
-
-                where: {
-                    userId: String(user.id),
-                    whatsappAccountId: String(foundId.id),
-                }
-
-            })
-
-            if(foundWhatsAppUser.role > 100) return res.status(403).json({ success: false, data: null, message: 'User dont have permission to update whatsapp account.' })
-
-            const result = await Whatsapp.send(foundId.id, to, message)
-
-            return res.status(200).json({ success: true, data: result, message: '' })
-        
         },
 
-        qrCode: async(req: any, res: any) => {
+        qrCode: async (req: any, res: any) => {
 
             const { query } = req
 
-            const account = query.account ? String(query.account) : ''
-    
-            if(!account) return res.status(400).json({ success: false, data: null, message: 'account number proprety is required' })
+            const account = query.account ? String(query.account) : (query.id ? String(query.id) : '')
 
-            const auth = await Auth(req)
+            if (!account) return res.status(400).json({ success: false, data: null, message: 'account property is required.' })
 
-            if(!auth.user) return res.status(401).json({ success: false, data: null, message: 'Unauthorized.' })
+            const found = await WhatsAppAccountModel.find(account)
 
-            const user = await UserModel.find(auth.user.id)
+            if (!found) return res.status(404).json({ success: false, data: null, message: 'WhatsApp account not found.' })
 
-            if(!user) return res.status(404).json({ success: false, data: null, message: 'User not found.' })
+            const qrText = await Whatsapp.qrCode(found.id)
 
-            const foundId = await WhatsAppAccountModel.find(account)
-
-            if(!foundId) return res.status(404).json({ success: false, data: null, message: 'WhatsApp account not found.' })
-
-            const foundWhatsAppUser = await WhatsAppUserModel.query.findFirst({
-
-                where: {
-                    userId: String(user.id),
-                    whatsappAccountId: String(foundId.id),
-                }
-
-            })
-
-            if(foundWhatsAppUser.role > 100) return res.status(403).json({ success: false, data: null, message: 'User dont have permission to update whatsapp account.' })
-
-            // return res.status(200).json({ success: true, data: await Whatsapp.clients, message: '' })
-
-            // const base64 = await Whatsapp.qrCode(foundId.id) || '' as any
-
-            // const [meta, data] = base64.split(',')
-
-            // const mime = meta.replace(/^data:/, '').replace(/;base64$/, '')
-
-            // res.setHeader('Content-Type', mime)
-
-            // res.setHeader('Content-Length', Buffer.byteLength(data, 'base64'))
-
-            // return res.status(200).end(Buffer.from(data, 'base64'))
-
-            // return res.status(200).json({ success: true, data: result, message: '' })
-
-             const qrText = await Whatsapp.qrCode(foundId.id)
-
-            // converte o texto do QR em imagem PNG
             const pngBuffer = await QRCode.toBuffer(qrText)
 
-            res.setHeader("Content-Type", "image/png")
-            
-            res.setHeader("Content-Length", pngBuffer.length)
+            res.setHeader('Content-Type', 'image/png')
+
+            res.setHeader('Content-Length', pngBuffer.length)
 
             return res.status(200).end(pngBuffer)
-        
+
         },
-    
+
+        pairingCode: async (req: any, res: any) => {
+
+            const rawAccount = req.query?.account || req.body?.account || req.query?.id || req.body?.id
+            const rawPhone = req.query?.phone || req.body?.phone
+
+            const account = rawAccount ? String(rawAccount) : ''
+            const phone = rawPhone ? String(rawPhone) : undefined
+
+            if (!account) return res.status(400).json({ success: false, data: null, message: 'account property is required.' })
+
+            const found = await WhatsAppAccountModel.find(account)
+
+            if (!found) return res.status(404).json({ success: false, data: null, message: 'WhatsApp account not found.' })
+
+            const code = await Whatsapp.pairingCode(found.id, phone)
+
+            return res.status(200).json({ success: true, data: { code }, message: '' })
+
+        },
+
+        status: async (req: any, res: any) => {
+
+            const { query } = req
+
+            const account = query.account ? String(query.account) : (query.id ? String(query.id) : '')
+
+            if (!account) return res.status(400).json({ success: false, data: null, message: 'account property is required.' })
+
+            const found = await WhatsAppAccountModel.find(account)
+
+            if (!found) return res.status(404).json({ success: false, data: null, message: 'WhatsApp account not found.' })
+
+            const status = await Whatsapp.getStatus(found.id)
+
+            return res.status(200).json({ success: true, data: { id: found.id, name: found.name, number: found.number, status, dbStatus: found.status }, message: '' })
+
+        },
+
+        typing: async (req: any, res: any) => {
+
+            const { body } = req
+
+            const from = body.from ? String(body.from) : ''
+            const to = body.to ? String(body.to) : ''
+            const seen = Boolean(body.seen)
+
+            if (!from) return res.status(400).json({ success: false, data: null, message: 'from property is required.' })
+
+            if (!to) return res.status(400).json({ success: false, data: null, message: 'to property is required.' })
+
+            const found = await WhatsAppAccountModel.find(from)
+
+            if (!found) return res.status(404).json({ success: false, data: null, message: 'WhatsApp account not found.' })
+
+            const ok = await Whatsapp.typing(found.id, to, seen)
+
+            return res.status(200).json({ success: ok, data: { typing: ok }, message: '' })
+
+        },
+
+        disconnect: async (req: any, res: any) => {
+
+            const { body } = req
+
+            const identifier = body.id ? String(body.id) : (body.account ? String(body.account) : '')
+
+            if (!identifier) return res.status(400).json({ success: false, data: null, message: 'id or account property is required.' })
+
+            const found = await WhatsAppAccountModel.find(identifier)
+
+            if (!found) return res.status(404).json({ success: false, data: null, message: 'WhatsApp account not found.' })
+
+            await Whatsapp.disconnect(found.id)
+
+            return res.status(200).json({ success: true, data: null, message: 'Account disconnected successfully.' })
+
+        },
+
     }
 
 }
 
-const WhaatsappController = factory()
+const WhatsappController = factory()
 
-export default WhaatsappController
+export default WhatsappController

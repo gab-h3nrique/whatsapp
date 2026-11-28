@@ -1,141 +1,45 @@
-import path from "path";
-import handler from "../utils/handler";
-import failsController from "./failController";
-import MessageController from "./whatsapp/messageController";
-import UserController from "./user/userController";
-import jwt from "jsonwebtoken";
-import WhaatsappController from "./whatsapp/whatsappController";
-//////
-//////
-//////
-//////
-export default function routes(app) {
+import auth from '../utils/auth'
+import handler from '../utils/handler'
+import failsController from './failController'
+import ChatController from './whatsapp/chatController'
+import MessageController from './whatsapp/messageController'
+import WhatsappController from './whatsapp/whatsappController'
 
-    app.post('/login', handler.error(UserController.login))
-    app.post('/signup', handler.error(UserController.signup))
+export default function routes(app: any) {
 
-    middleware(app, () => {
+    app.use(auth.middleware)
 
-        /////// FAIL ROUTES ///////
-        app.get('/fail', handler.error(failsController.get))
-        app.post('/fail', handler.error(failsController.post))
-        app.delete('/fail', handler.error(failsController.delete))
-        /////// FAIL ROUTES ///////
-    
-        /////// USER ROUTES ///////
-        app.get('/user', handler.error(UserController.get))
-        app.post('/user', handler.error(UserController.post))
-        app.delete('/user', handler.error(UserController.delete))
-        /////// USER ROUTES ///////
+    /////// FAIL ROUTES ///////
+    app.get('/fail', handler.error(failsController.get))
+    app.post('/fail', handler.error(failsController.post))
+    app.delete('/fail', handler.error(failsController.delete))
+    /////// FAIL ROUTES ///////
 
-        /////// ACCOUNT WHATSAPP ROUTES ///////
-        app.get('/account/whatsapp', handler.error(WhaatsappController.get))
-        app.post('/account/whatsapp', handler.error(WhaatsappController.post))
-        app.delete('/account/whatsapp', handler.error(WhaatsappController.delete))
+    /////// ACCOUNT WHATSAPP ROUTES ///////
+    app.get('/account/whatsapp', handler.error(WhatsappController.get))
+    app.post('/account/whatsapp', handler.error(WhatsappController.post))
+    app.delete('/account/whatsapp', handler.error(WhatsappController.delete))
 
-        // app.delete('/account/whatsapp/includeUser', handler.error(WhaatsappController.delete))
-        app.post('/account/whatsapp/message', handler.error(WhaatsappController.sendMessage))
-        app.get('/account/whatsapp/qrcode', handler.error(WhaatsappController.qrCode))
-        /////// ACCOUNT WHATSAPP ROUTES ///////
+    app.post('/account/whatsapp/message', handler.error(WhatsappController.sendMessage))
+    app.get('/account/whatsapp/qrcode', handler.error(WhatsappController.qrCode))
+    app.get('/account/whatsapp/code', handler.error(WhatsappController.pairingCode))
+    app.post('/account/whatsapp/code', handler.error(WhatsappController.pairingCode))
+    app.get('/account/whatsapp/status', handler.error(WhatsappController.status))
+    app.post('/account/whatsapp/typing', handler.error(WhatsappController.typing))
+    app.post('/account/whatsapp/disconnect', handler.error(WhatsappController.disconnect))
+    /////// ACCOUNT WHATSAPP ROUTES ///////
 
-    })
+    /////// CHAT ROUTES ///////
+    app.get('/chat', handler.error(ChatController.get))
+    app.post('/chat', handler.error(ChatController.post))
+    app.delete('/chat', handler.error(ChatController.delete))
+    /////// CHAT ROUTES ///////
 
-}
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-//////////////////////////////////////// MIDDLEWARE TO VERIFY TOKEN ////////////////////////////////////
-function middleware(app, call) {
-
-    app.use(async(req, res, next) => {
-
-        const verify = await verifyToken(req)
-
-        if(!verify) return res.status(401).json({ success: false, data: null, message: 'Unauthorized' })
-
-        next()
-
-        call()
-
-    })
+    /////// MESSAGE ROUTES ///////
+    app.get('/message', handler.error(MessageController.get))
+    app.get('/message/media', handler.error(MessageController.media))
+    app.post('/message', handler.error(MessageController.post))
+    app.delete('/message', handler.error(MessageController.delete))
+    /////// MESSAGE ROUTES ///////
 
 }
-//////////
-//////////
-//////////
-//////////
-//////////
-//////////
-async function verifyToken(req) {
-
-    try {
-        
-        const authHeader = req.headers['authorization']
-    
-        const token = authHeader && authHeader.split(' ')[1]
-    
-        const decoded = await jwt.verify(token, process.env.ACCESS_TOKEN || 'GARREN')
-    
-        if(!decoded) return false
-    
-        return true
-
-    } catch (error) {
-
-        return false
-        
-    }
-
-
-}
-//////////
-//////////
-//////////
-//////////
-//////////
-//////////
-export async function Auth(req) {
-
-    try {
-        
-        const authHeader = req.headers['authorization']
-    
-        const token = authHeader && authHeader.split(' ')[1]
-    
-        const decoded = await jwt.verify(token, process.env.ACCESS_TOKEN || 'GARREN')
-    
-        if(!decoded) return { user: null, token: null }
-    
-        return { user: decoded, token }
-
-    } catch (error) {
-
-        return { user: null, token: null }
-        
-    }
-
-}
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////
